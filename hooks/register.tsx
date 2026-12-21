@@ -6,7 +6,7 @@ import type { Family, Level, Pick } from '../types'
 const TOOL = 'mcp__model-switch__recommend_setup'
 // Model ids as the app's model picker lists them.
 const MODEL_ID: Record<Family, string> = {
-  opus: 'claude-opus-5-5',
+  opus: 'claude-opus-5-6',
   sonnet: 'claude-sonnet-5-5',
   haiku: 'claude-haiku-5-5',
 }
