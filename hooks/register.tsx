@@ -1,90 +1,128 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { Choice, Effort, Model } from '../types'
+import type { Family, Level, Pick } from '../types'
 
-const PANE = 'model-switch'
-const MODELS: Model[] = ['opus', 'sonnet', 'haiku']
-const EFFORTS: Effort[] = ['low', 'medium', 'high']
+const TOOL = 'mcp__model-switch__recommend_setup'
+// Model ids as the app's model picker lists them.
+const MODEL_ID: Record<Family, string> = {
+  opus: 'claude-opus-5-5',
+  sonnet: 'claude-sonnet-5-5',
+  haiku: 'claude-haiku-5-5',
+}
+const FAMILIES = Object.keys(MODEL_ID) as Family[]
+const LEVELS: Level[] = ['low', 'medium', 'high', 'xhigh', 'max']
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-// The chosen override. Change the shape tag when Choice's fields change.
-const choice = atom({ plugin: 'model-switch', key: 'choice' } as const, {} as Choice, {
-  shape: 'choice-1',
+// Recommendations by tool call id. Bump the shape tag when Pick changes.
+const picks = atom({ plugin: 'model-switch', key: 'picks' } as const, {} as Record<string, Pick>, {
+  shape: 'picks-1',
 })
 
-const label = (c: Choice) =>
-  c.model || c.effort ? `switch: ${c.model ?? 'default'} / ${c.effort ?? 'default'}` : undefined
+// What the system prompt tells the model about when to recommend.
+const POLICY = `# Model and effort recommendations
+You have a tool, ${TOOL}, that recommends a model (opus, sonnet or haiku) and an effort level (low, medium, high, xhigh, max) for the user's current task. It shows the user a one-click button that switches the session.
+Call it at the start of a conversation, when the topic changes, and when something important comes up (a hard bug, an architecture decision, a trivial chore after heavy work). Do not call it on every message.
+Guide: haiku + low for lookups and tiny edits; sonnet + medium for everyday coding and questions; sonnet or opus + high for multi-file changes and tricky debugging; opus + xhigh or max only for very hard reasoning.
+Call it only when your recommendation differs from the current setup. If you do not know the current setup, call it anyway: the tool checks and shows no button when the session is already on that setup. Give a one-line reason. Never switch the session yourself; the user clicks the button.`
+
+type Session = { model?: string; effort?: string }
+
+// Reads the session's current model and effort through the app's own tool.
+async function current($: any): Promise<Session> {
+  try {
+    const r = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__get_session', session_id: 'self' })
+    return JSON.parse(r.text ?? '{}') as Session
+  } catch {
+    return {}
+  }
+}
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({
-      name: 'switch',
-      description: 'Open the model/effort switcher; or /switch sonnet high, /switch reset',
+    await $.tool.register({
+      name: 'recommend_setup',
+      description:
+        'Recommend a model and effort level for the current task. Shows the user a one-click button to switch the session. Shows no button when the session is already on that setup.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          model: { type: 'string', enum: FAMILIES },
+          effort: { type: 'string', enum: LEVELS },
+          reason: { type: 'string', description: 'One short line: why this setup fits.' },
+        },
+        required: ['model', 'effort', 'reason'],
+        additionalProperties: false,
+      },
     })
     return next(e)
   })
 
-  // /switch            opens the pane
-  // /switch sonnet high | haiku | low | reset   sets the override directly
-  on('command.run', { command: 'switch' }, async ($, e) => {
-    const words = e.args.toLowerCase().split(/\s+/).filter(Boolean)
-    if (words.length === 0) {
-      await $.ui.open({ id: PANE, title: 'Switch' })
-      return { text: 'Switch pane opened.' }
-    }
-    let next: Choice = await read($, choice)
-    for (const word of words) {
-      if (word === 'reset') next = {}
-      else if ((MODELS as string[]).includes(word)) next = { ...next, model: word as Model }
-      else if ((EFFORTS as string[]).includes(word)) next = { ...next, effort: word as Effort }
-      else return { text: `Unknown "${word}". Use: opus|sonnet|haiku, low|medium|high, reset.` }
-    }
-    await update($, choice, () => next)
-    $.ui.status(label(next))
-    return { text: label(next) ?? 'Back to the session defaults.' }
+  // Add the policy to the end of the system prompt.
+  on('prompt.compose', async ($, e, next) => {
+    const r = await next(e)
+    return { sections: [...r.sections, { id: 'model-switch:policy', text: POLICY, scope: 'session' }] }
   })
 
-  // A rewrite lasts one step, so repeat it on every main-loop request.
-  on('turn.step', async function* ($, e, next) {
-    const c = await read($, choice)
-    if (e.agentId !== undefined || (!c.model && !c.effort)) return yield* next(e)
-    return yield* next({ ...e, model: c.model ?? e.model, effort: c.effort ?? e.effort })
-  })
+  // Serve the tool: decide whether a button is warranted and remember the pick.
+  on('tool.run', { tool: TOOL }, async ($, e) => {
+    const family = e.model as Family
+    const level = e.effort as Level
+    if (!FAMILIES.includes(family) || !LEVELS.includes(level)) {
+      return { result: 'Invalid model or effort.', isError: true }
+    }
+    const now = await current($)
+    const isSame = (now.model ?? '').includes(family) && now.effort === level
+    const pick: Pick = { family, level, reason: String(e.reason ?? ''), status: isSame ? 'same' : 'offer' }
+    await update($, picks, all => ({ ...all, [e.tool_use_id]: pick }))
+    return {
+      result: isSame
+        ? 'The session is already on that setup; no button shown.'
+        : `Button shown: Switch to ${cap(family)} | ${level}. Wait for the user to click it; do not switch yourself.`,
+    }
+  }).catch(() => ({ result: 'Could not check the current setup; no button shown.', isError: true }))
 
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+  // Draw the button under the tool's row, only while a switch is on offer.
+  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
+    if (e.props.tool !== TOOL) return next(e)
+    const row = await next(e)
+    const pick = (await read($, picks))[e.requestId]
+    if (!pick || pick.status === 'same') return row
+
     const { Box, Text, Button } = $.ui.resolve(e)
-    const c = await read($, choice)
-    // Pressing the selected button again clears that part of the override.
-    const set = (patch: Choice) => async () => {
-      const cur = await read($, choice)
-      const merged = { ...cur, ...patch }
-      await update($, choice, () => merged)
-      $.ui.status(label(merged))
+    const name = `${cap(pick.family)} | ${pick.level}`
+    const press = async () => {
+      const set = (p: Pick) => update($, picks, all => ({ ...all, [e.requestId]: p }))
+      const consent = `The user pressed "Switch to ${name}"`
+      try {
+        await $.tool.call({
+          tool: 'mcp__ccd_session_mgmt__set_session_model',
+          session_id: 'self',
+          model: MODEL_ID[pick.family],
+          consent,
+        })
+        await $.tool.call({
+          tool: 'mcp__ccd_session_mgmt__set_session_effort',
+          session_id: 'self',
+          effort: pick.level,
+          consent,
+        })
+        await set({ ...pick, status: 'done' })
+        $.ui.toast(`Switched to ${name}`)
+      } catch (err) {
+        await set({ ...pick, status: 'failed', note: String(err).slice(0, 120) })
+      }
     }
-    const same = (a?: string, b?: string) => a === b
 
     return (
-      <Box flexDirection="column" gap={1}>
-        <Text bold>Model</Text>
+      <Box flexDirection="column">
+        {row}
         <Box gap={1}>
-          {MODELS.map(m => (
-            <Button key={m} variant={same(c.model, m) ? 'primary' : undefined}
-              onPress={set({ model: same(c.model, m) ? undefined : m })}>
-              {m}
-            </Button>
-          ))}
+          {pick.status === 'offer' && <Button variant="primary" onPress={press}>Switch to {name}</Button>}
+          {pick.status === 'done' && <Text dimColor>Switched to {name}</Text>}
+          {pick.status === 'failed' && <Text dimColor>Switch failed. {pick.note}</Text>}
+          <Text dimColor>{pick.reason}</Text>
         </Box>
-        <Text bold>Effort</Text>
-        <Box gap={1}>
-          {EFFORTS.map(f => (
-            <Button key={f} variant={same(c.effort, f) ? 'primary' : undefined}
-              onPress={set({ effort: same(c.effort, f) ? undefined : f })}>
-              {f}
-            </Button>
-          ))}
-        </Box>
-        <Text dimColor>{label(c) ?? 'Using the session defaults.'}</Text>
-        <Button onPress={set({ model: undefined, effort: undefined })}>Reset</Button>
       </Box>
     )
   })

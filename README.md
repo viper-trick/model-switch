@@ -1,12 +1,10 @@
 # model-switch
 
-A Claude Code mod that overrides the **model** (opus / sonnet / haiku) and **effort** (low / medium / high) on every request of the main conversation.
+A Claude Code mod. Claude recommends a model (opus / sonnet / haiku) and an effort level (low / medium / high / xhigh / max) for what you are asking: at the start of a conversation, when the topic changes, or when something important comes up.
 
-- `/switch` opens a pane with a button per model and effort level, plus Reset.
-- `/switch sonnet high`, `/switch haiku`, `/switch reset` set it from the prompt.
-- The status line shows the active override.
+When the recommendation differs from your current setup, a one-click button appears under it, e.g. **Switch to Opus | high**. Clicking it switches the session's model and effort through the app's `set_session_model` and `set_session_effort`. No button means you are already on the right setup.
 
-It rewrites each request through a `turn.step` hook. It does not change the session's own setting, so the app's model picker and `/model` keep showing the old model. Subagents are not affected.
+The app may still ask you to approve the switch, for example when moving to a more expensive model.
 
 ## Install
 
@@ -24,4 +22,4 @@ claude plugin install model-switch --marketplace viper-trick/model-switch
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `viper-trick/model-switch`, then Add plugin.
 
-The repository is public: anyone can read the code and install the mod.
+Works in the Claude desktop app's Code tab, where the session-management tools exist.
