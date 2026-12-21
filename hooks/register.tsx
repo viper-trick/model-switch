@@ -23,7 +23,7 @@ const picks = atom({ plugin: 'model-switch', key: 'picks' } as const, {} as Reco
 const POLICY = `# Model and effort recommendations
 You have a tool, ${TOOL}, that recommends a model (opus, sonnet or haiku) and an effort level (low, medium, high, xhigh, max) for the user's current task. It shows the user a one-click button that switches the session.
 Recommend in both directions. Go up when the task needs more than the current setup (a hard bug, an architecture decision, a large multi-file change). Go down when the task is easy enough that a cheaper model or a lower effort would do it just as well, to save tokens: for example a simple lookup, a rename, a small edit or a quick question while the session is on opus or on high effort.
-Call it at the start of a conversation, when the topic changes, and when something important comes up. Do not call it on every message.
+Always call it on your first reply of a conversation, even when the request is trivial or the user restricts how you may answer; the tool decides whether a button appears. Then call it again when the topic changes or something important comes up. Do not call it on every message.
 Guide: haiku + low for lookups and tiny edits; sonnet + medium for everyday coding and questions; sonnet or opus + high for multi-file changes and tricky debugging; opus + xhigh or max only for very hard reasoning.
 Call it only when your recommendation differs from the current setup. If you do not know the current setup, call it anyway: the tool checks and shows no button when the session is already on that setup. Give a one-line reason, and for a downgrade say it saves tokens. Never switch the session yourself; the user clicks the button.`
 
