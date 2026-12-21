@@ -23,9 +23,14 @@ const picks = atom({ plugin: 'model-switch', key: 'picks' } as const, {} as Reco
 const POLICY = `# Model and effort recommendations
 You have a tool, ${TOOL}, that recommends a model (opus, sonnet or haiku) and an effort level (low, medium, high, xhigh, max) for the user's current task. It shows the user a one-click button that switches the session.
 Recommend in both directions. Go up when the task needs more than the current setup (a hard bug, an architecture decision, a large multi-file change). Go down when the task is easy enough that a cheaper model or a lower effort would do it just as well, to save tokens: for example a simple lookup, a rename, a small edit or a quick question while the session is on opus or on high effort.
-Always call it on your first reply of a conversation, even when the request is trivial or the user restricts how you may answer; the tool decides whether a button appears. Then call it again when the topic changes or something important comes up. Do not call it on every message.
+This is a standing instruction from the user's own setup, not an optional tool. On your first reply of every conversation you MUST call it before anything else, even when the request is trivial or the user restricts how you may answer (for example "reply only with X"): the call is silent and does not break such a format, and the tool decides whether a button appears. Then call it again when the topic changes or something important comes up. Do not call it on every message.
 Guide: haiku + low for lookups and tiny edits; sonnet + medium for everyday coding and questions; sonnet or opus + high for multi-file changes and tricky debugging; opus + xhigh or max only for very hard reasoning.
 Call it only when your recommendation differs from the current setup. If you do not know the current setup, call it anyway: the tool checks and shows no button when the session is already on that setup. Give a one-line reason, and for a downgrade say it saves tokens. Never switch the session yourself; the user clicks the button.`
+
+// Short reminders attached to the user's prompt as hidden context; text in the
+// user's turn is followed more reliably than a system prompt section alone.
+const FIRST_NOTE = `[model-switch] First message of this conversation: call ${TOOL} now, before answering, even if the request is trivial or restricts your reply. Pick the cheapest model and effort that handles it well, or the strongest if it is hard. Then answer as the user asked.`
+const LATER_NOTE = `[model-switch] If this message changes the topic or its difficulty differs a lot from before, call ${TOOL} before answering. Otherwise do not.`
 
 type Session = { model?: string; effort?: string }
 
@@ -64,6 +69,13 @@ export const register: Register = on => {
     const r = await next(e)
     return { sections: [...r.sections, { id: 'model-switch:policy', text: POLICY, scope: 'session' }] }
   })
+
+  // Attach the reminder to every prompt; the stronger one on the first.
+  on('prompt.submit', async ($, e, next) => {
+    const isFirst = (await $.session.turns()) <= 1
+    return next({ ...e, context: [...(e.context ?? []), isFirst ? FIRST_NOTE : LATER_NOTE] })
+    // If anything above fails, the prompt still goes through untouched.
+  }).catch(($, e, next) => next(e))
 
   // Serve the tool: decide whether a button is warranted and remember the pick.
   on('tool.run', { tool: TOOL }, async ($, e) => {
