@@ -7,7 +7,7 @@ const TOOL = 'mcp__model-switch__recommend_setup'
 // Model ids as the app's model picker lists them.
 const MODEL_ID: Record<Family, string> = {
   opus: 'claude-opus-5-6',
-  sonnet: 'claude-sonnet-5-5',
+  sonnet: 'claude-sonnet-5-6',
   haiku: 'claude-haiku-5-5',
 }
 const FAMILIES = Object.keys(MODEL_ID) as Family[]

@@ -1,1 +1,1 @@
-{ "name": "model-switch", "version": "0.4.2", "description": "Claude recommends a model and effort level for what you are asking, with a one-click button that switches the session when the recommendation differs from the current setup.", "types": "./types/index.d.ts" }
+{ "name": "model-switch", "version": "0.4.3", "description": "Claude recommends a model and effort level for what you are asking, with a one-click button that switches the session when the recommendation differs from the current setup.", "types": "./types/index.d.ts" }
