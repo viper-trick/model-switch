@@ -1,0 +1,1 @@
+{ "name": "model-switch", "version": "0.2.0", "description": "Switch pane and /switch command: override the model (opus/sonnet/haiku) and effort (low/medium/high) on every request.", "types": "./types/index.d.ts" }

@@ -1,0 +1,5 @@
+{
+  "name": "model-switch",
+  "owner": { "name": "viper-trick" },
+  "plugins": [{ "name": "model-switch", "source": "./" }]
+}
