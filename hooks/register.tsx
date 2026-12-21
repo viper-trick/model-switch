@@ -45,10 +45,10 @@ export const register: Register = on => {
   })
 
   // A rewrite lasts one step, so repeat it on every main-loop request.
-  on('turn.step', async ($, e, next) => {
+  on('turn.step', async function* ($, e, next) {
     const c = await read($, choice)
-    if (e.agentId !== undefined || (!c.model && !c.effort)) return next(e)
-    return next({ ...e, model: c.model ?? e.model, effort: c.effort ?? e.effort })
+    if (e.agentId !== undefined || (!c.model && !c.effort)) return yield* next(e)
+    return yield* next({ ...e, model: c.model ?? e.model, effort: c.effort ?? e.effort })
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
