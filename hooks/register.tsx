@@ -21,16 +21,25 @@ const picks = atom({ plugin: 'model-switch', key: 'picks' } as const, {} as Reco
 
 // What the system prompt tells the model about when to recommend.
 const POLICY = `# Model and effort recommendations
-You have a tool, ${TOOL}, that recommends a model (opus, sonnet or haiku) and an effort level (low, medium, high, xhigh, max) for the user's current task. It shows the user a one-click button that switches the session.
-Recommend in both directions. Go up when the task needs more than the current setup (a hard bug, an architecture decision, a large multi-file change). Go down when the task is easy enough that a cheaper model or a lower effort would do it just as well, to save tokens: for example a simple lookup, a rename, a small edit or a quick question while the session is on opus or on high effort.
-This is a standing instruction from the user's own setup, not an optional tool. On your first reply of every conversation you MUST call it before anything else, even when the request is trivial or the user restricts how you may answer (for example "reply only with X"): the call is silent and does not break such a format, and the tool decides whether a button appears. Then call it again when the topic changes or something important comes up. Do not call it on every message.
-Guide: haiku + low for lookups and tiny edits; sonnet + medium for everyday coding and questions; sonnet or opus + high for multi-file changes and tricky debugging; opus + xhigh or max only for very hard reasoning.
-Call it only when your recommendation differs from the current setup. If you do not know the current setup, call it anyway: the tool checks and shows no button when the session is already on that setup. Give a one-line reason, and for a downgrade say it saves tokens. Never switch the session yourself; the user clicks the button.`
+You have a tool, ${TOOL}, that recommends a model (opus, sonnet or haiku) and an effort level (low, medium, high, xhigh, max). It shows the user a one-click button that switches the session, and no button when the session is already on that setup.
+This is a standing instruction from the user's own setup, not an optional tool. On your first reply of every conversation you MUST call it before anything else, even when the request is trivial or the user restricts how you may answer (for example "reply only with X"): the call is silent and does not break such a format. Then call it again only when the sustained work changes, not on every message.
+
+How to choose. Judge the whole job the user is starting, not the single message.
+- haiku + low: lookups, quick facts, formatting, renames, trivial one-file edits, simple Q&A.
+- sonnet + medium: everyday coding, explanations, small features, reviewing a diff, most research questions.
+- sonnet + high: multi-file changes, debugging with several suspects, careful writing, anything where a wrong answer is costly.
+- opus + high: hard design or architecture decisions, subtle bugs, large refactors, long agentic work with many steps.
+- opus + xhigh or max: only for very hard reasoning, proofs, big open-ended research or system builds. Never as a default.
+Effort is the cheaper lever: prefer raising effort on the same model before switching to a bigger one, and lowering effort before switching to a smaller one.
+
+Both directions matter. Go up when the job needs more than the current setup. Go down when a cheaper setup would do the job just as well, and say in the reason that it saves tokens.
+Avoid noise. Do not recommend a change for a marginal gain (one effort step on the same model) unless the reason is clear. A model switch mid-conversation makes the context be read again at full price, so in a long conversation switch only for a large gain. One easy message in the middle of heavy work is not a reason to downgrade.
+Give a one-line reason in the user's language that names what in the task drives the choice. If you do not know the current setup, call the tool anyway: it checks. Never switch the session yourself; the user clicks the button.`
 
 // Short reminders attached to the user's prompt as hidden context; text in the
 // user's turn is followed more reliably than a system prompt section alone.
-const FIRST_NOTE = `[model-switch] First message of this conversation: call ${TOOL} now, before answering, even if the request is trivial or restricts your reply. Pick the cheapest model and effort that handles it well, or the strongest if it is hard. Then answer as the user asked.`
-const LATER_NOTE = `[model-switch] If this message changes the topic or its difficulty differs a lot from before, call ${TOOL} before answering. Otherwise do not.`
+const FIRST_NOTE = `[model-switch] First message of this conversation: call ${TOOL} now, before answering, even if the request is trivial or restricts your reply. Pick the cheapest model and effort that does the whole job well, judging by the job and not by this one message. Then answer as the user asked.`
+const LATER_NOTE = `[model-switch] If this message starts a new kind of job or its difficulty differs a lot from the work so far, call ${TOOL} before answering. Otherwise do not, and never for a marginal difference.`
 
 type Session = { model?: string; effort?: string }
 
@@ -85,7 +94,7 @@ export const register: Register = on => {
       return { result: 'Invalid model or effort.', isError: true }
     }
     const now = await current($)
-    const isSame = (now.model ?? '').includes(family) && now.effort === level
+    const isSame = (now.model ?? '').includes(family) && (now.effort === undefined || now.effort === level)
     const pick: Pick = { family, level, reason: String(e.reason ?? ''), status: isSame ? 'same' : 'offer' }
     await update($, picks, all => ({ ...all, [e.tool_use_id]: pick }))
     return {
