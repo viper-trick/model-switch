@@ -24,4 +24,4 @@ claude plugin install model-switch --marketplace viper-trick/model-switch
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `viper-trick/model-switch`, then Add plugin.
 
-The repository is private: it installs only for people who can read it on GitHub and whose machine holds a git credential for github.com (an SSH key, or `gh auth login` then `gh auth setup-git`).
+The repository is public: anyone can read the code and install the mod.
