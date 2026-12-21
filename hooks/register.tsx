@@ -83,17 +83,18 @@ export const register: Register = on => {
     }
   }).catch(() => ({ result: 'Could not check the current setup; no button shown.', isError: true }))
 
-  // Draw the button under the tool's row, only while a switch is on offer.
-  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
-    if (e.props.tool !== TOOL) return next(e)
-    const row = await next(e)
-    const pick = (await read($, picks))[e.requestId]
-    if (!pick || pick.status === 'same') return row
+  // Draw the offer as a band above the prompt: always visible, unlike a tool row,
+  // which the app may collapse. The newest unanswered offer wins.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const all = await read($, picks)
+    const id = Object.keys(all).reverse().find(k => all[k]?.status === 'offer' || all[k]?.status === 'failed')
+    const pick = id === undefined ? undefined : all[id]
+    if (id === undefined || !pick) return next(e)
 
     const { Box, Text, Button } = $.ui.resolve(e)
     const name = `${cap(pick.family)} | ${pick.level}`
+    const set = (p: Pick) => update($, picks, a => ({ ...a, [id]: p }))
     const press = async () => {
-      const set = (p: Pick) => update($, picks, all => ({ ...all, [e.requestId]: p }))
       const consent = `The user pressed "Switch to ${name}"`
       try {
         await $.tool.call({
@@ -116,14 +117,10 @@ export const register: Register = on => {
     }
 
     return (
-      <Box flexDirection="column">
-        {row}
-        <Box gap={1}>
-          {pick.status === 'offer' && <Button variant="primary" onPress={press}>Switch to {name}</Button>}
-          {pick.status === 'done' && <Text dimColor>Switched to {name}</Text>}
-          {pick.status === 'failed' && <Text dimColor>Switch failed. {pick.note}</Text>}
-          <Text dimColor>{pick.reason}</Text>
-        </Box>
+      <Box gap={1}>
+        <Button key="switch" variant="primary" onPress={press}>Switch to {name}</Button>
+        <Text dimColor>{pick.status === 'failed' ? `Failed. ${pick.note ?? ''}` : pick.reason}</Text>
+        <Button key="dismiss" onPress={() => set({ ...pick, status: 'same' })}>Dismiss</Button>
       </Box>
     )
   })
